@@ -1,0 +1,26 @@
+# Platform kit CI: every pull request and every push to main must compile and lint cleanly.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lint-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Bicep
+        run: az bicep install && az bicep version
+      - name: Lint + build every module and bootstrap template
+        run: |
+          set -e
+          for f in modules/*.bicep bootstrap/*.bicep; do
+            echo "::group::$f"
+            az bicep lint --file "$f"
+            az bicep build --file "$f" --stdout > /dev/null
+            echo "::endgroup::"
+          done
+      - name: ShellCheck scripts
+        run: shellcheck scripts/*.sh

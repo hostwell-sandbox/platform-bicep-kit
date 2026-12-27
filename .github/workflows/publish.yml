@@ -1,0 +1,35 @@
+# Publishes every module to the private Bicep registry when a version tag (v1.2.3) is pushed.
+# App repos then reference e.g.  br/kit:webapp:v0.1.0  - a fixed, reviewed version.
+name: publish-modules
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  id-token: write   # lets the job ask GitHub for an OIDC token
+  contents: read
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: publish          # only v* tags may use this environment (set by bootstrap)
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}        # environment variable: publish identity
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Publish modules
+        env:
+          ACR: ${{ vars.ACR_LOGIN_SERVER }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          az bicep install
+          for f in modules/*.bicep; do
+            m=$(basename "$f" .bicep)
+            echo "publishing $m:$TAG"
+            az bicep publish --file "$f" --target "br:$ACR/bicep/modules/$m:$TAG" --with-source
+          done
+          echo "### Published modules $TAG to $ACR" >> "$GITHUB_STEP_SUMMARY"
+          az acr repository list -n "${ACR%%.*}" -o tsv | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
