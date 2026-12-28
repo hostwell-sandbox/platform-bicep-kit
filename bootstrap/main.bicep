@@ -32,7 +32,7 @@ param alertEmail string
 @description('Monthly subscription budget (billing currency, e.g. 40 = GBP 40).')
 param budgetAmount int = 40
 
-param budgetStartDate string = utcNow('yyyy-MM-01')
+param budgetStartDate string = '2026-12-01'
 
 var tags = {
   environment: 'sandbox'
