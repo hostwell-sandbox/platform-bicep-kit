@@ -95,7 +95,7 @@ var siteConfigBase = {
 resource site 'Microsoft.Web/sites@2024-04-01' = {
   name: name
   location: location
-  tags: tags
+  tags: union(tags, { kitModule: 'webapp@v0.2.0' })
   kind: 'app,linux'
   identity: identityBlock
   properties: {
