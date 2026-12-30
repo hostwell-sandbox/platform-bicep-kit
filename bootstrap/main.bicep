@@ -34,6 +34,9 @@ param budgetAmount int = 40
 
 param budgetStartDate string = '2026-12-01'
 
+@description('Extra Web Starter apps, one short name each, e.g. ["shop"]. Read from bootstrap/starters.txt.')
+param starters array = []
+
 var tags = {
   environment: 'sandbox'
   managedBy: 'bicep'
@@ -57,7 +60,7 @@ func subjectFor(org string, orgId string, repo string, repoId string, immutable 
   immutable ? 'repo:${org}@${orgId}/${repo}@${repoId}:${suffix}' : 'repo:${org}/${repo}:${suffix}'
 
 
-var identities = [
+var fixedIdentities = [
   {
     name: 'id-gh-${kitRepo}-publish'
     repo: kitRepo
@@ -148,13 +151,30 @@ var identities = [
   }
 ]
 
+// Every extra Web Starter app gets the same three identities as hello.
+var starterRepos = [for s in starters: 'cust-${code}-${s}']
+var starterTargets = [
+  { target: 'plan', acr: 'pull', suffix: 'pull_request' }
+  { target: 'infra', acr: 'pull', suffix: 'environment:infra' }
+  { target: 'production', acr: 'none', suffix: 'environment:production' }
+]
+var starterIdentities = flatten(map(starterRepos, repo => map(starterTargets, t => {
+  name: 'id-gh-${repo}-${t.target}'
+  repo: repo
+  target: t.target
+  rg: 'rg-${repo}-prod'
+  acr: t.acr
+  subject: subjectFor(githubOrg, githubOrgId, repo, repos[repo].id, repos[repo].immutable, t.suffix)
+})))
+var identities = concat(fixedIdentities, starterIdentities)
+
 resource platformRg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: rgPlatform
   location: location
   tags: tags
 }
 
-resource appRgs 'Microsoft.Resources/resourceGroups@2024-03-01' = [for rg in [rgHello, rgNotes, rgKuma]: {
+resource appRgs 'Microsoft.Resources/resourceGroups@2024-03-01' = [for rg in concat([rgHello, rgNotes, rgKuma], map(starterRepos, repo => 'rg-${repo}-prod')): {
   name: rg
   location: location
   tags: union(tags, {
@@ -240,6 +260,21 @@ module kumaAccess 'rg-access.bicep' = {
     addDeleteLock: false
   }
 }
+
+// Extra Web Starter apps: their identities follow the 11 fixed ones, three per app.
+module starterAccess 'rg-access.bicep' = [for (repo, i) in starterRepos: {
+  name: 'access-${starters[i]}'
+  scope: resourceGroup('rg-${repo}-prod')
+  dependsOn: [
+    appRgs
+  ]
+  params: {
+    planPrincipalId: platform.outputs.identityInfo[length(fixedIdentities) + i * 3].principalId
+    infraPrincipalId: platform.outputs.identityInfo[length(fixedIdentities) + i * 3 + 1].principalId
+    whatIfRoleId: whatIfRole.id
+    addDeleteLock: true
+  }
+}]
 
 resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
   name: 'budget-sandbox-${code}'

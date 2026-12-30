@@ -18,6 +18,8 @@ declare -A CHECKS=(
   ["cust-${CODE}-kuma"]='"validate","bicep-plan"'
 )
 
+while read -r app; do CHECKS["cust-${CODE}-$app"]='"test","bicep-plan"'; done < <(grep -E '^[a-z0-9]+$' bootstrap/starters.txt || true)
+
 for repo in "${!CHECKS[@]}"; do
   gh api -X PUT "repos/$GITHUB_ORG/$repo/branches/main/protection" --input - >/dev/null <<EOF
 {
