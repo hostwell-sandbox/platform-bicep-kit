@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 source bootstrap/config.env
 
 RGS=("rg-cust-${CODE}-hello-prod" "rg-cust-${CODE}-notes-prod" "rg-cust-${CODE}-kuma-prod")
+while read -r app; do RGS+=("rg-cust-${CODE}-$app-prod"); done < <(grep -E '^[a-z0-9]+$' bootstrap/starters.txt || true)
 PLATFORM="rg-platform-shared-${CODE}"
 
 echo "This permanently deletes: ${RGS[*]} $PLATFORM, the custom role and the budget."

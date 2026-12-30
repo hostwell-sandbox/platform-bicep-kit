@@ -21,6 +21,10 @@ source bootstrap/config.env
 KIT=platform-bicep-kit
 HELLO="cust-${CODE}-hello"; NOTES="cust-${CODE}-notes"; KUMA="cust-${CODE}-kuma"
 REPOS=("$KIT" "$HELLO" "$NOTES" "$KUMA")
+# Extra Web Starter apps: one name per line in bootstrap/starters.txt
+mapfile -t STARTERS < <(grep -E '^[a-z0-9]+$' bootstrap/starters.txt || true)
+for s in "${STARTERS[@]}"; do REPOS+=("cust-${CODE}-$s"); done
+STARTERS_JSON=$(printf '%s\n' "${STARTERS[@]}" | jq -Rnc '[inputs | select(length > 0)]')
 
 step() { printf '\n\033[1m[%s] %s\033[0m\n' "$(date +%H:%M:%S)" "$*"; }
 
@@ -57,7 +61,7 @@ az deployment sub create \
   --location "$LOCATION" \
   --template-file bootstrap/main.bicep \
   --parameters code="$CODE" location="$LOCATION" githubOrg="$GITHUB_ORG" githubOrgId="$ORG_ID" \
-               repos="$REPOS_JSON" alertEmail="$ALERT_EMAIL" budgetAmount="$BUDGET" \
+               repos="$REPOS_JSON" alertEmail="$ALERT_EMAIL" budgetAmount="$BUDGET" starters="$STARTERS_JSON" \
   --query properties.outputs -o json > bootstrap/outputs.json
 ACR=$(jq -r .acrLoginServer.value bootstrap/outputs.json)
 echo "  ACR login server: $ACR"
@@ -96,7 +100,7 @@ make_env "$KIT" publish 'v*' tag
 setenvvar "$KIT" publish AZURE_CLIENT_ID "$(idfield "$KIT" publish clientId)"
 
 # App repos
-for r in "$HELLO" "$NOTES" "$KUMA"; do
+for r in "${REPOS[@]:1}"; do
   app=${r##*-}
   setvar "$r" AZURE_RG "rg-cust-${CODE}-${app}-prod"
   setvar "$r" AZURE_CLIENT_ID_PLAN "$(idfield "$r" plan clientId)"
@@ -108,6 +112,23 @@ setvar "$HELLO" WEBAPP_NAME "app-cust-${CODE}-hello-prod"
 make_env "$HELLO" production main branch
 setenvvar "$HELLO" production AZURE_CLIENT_ID "$(idfield "$HELLO" production clientId)"
 setvar "$HELLO" PRODUCTION_PRINCIPAL_ID "$(idfield "$HELLO" production principalId)"
+
+for s in "${STARTERS[@]}"; do
+  r="cust-${CODE}-$s"
+  setvar "$r" WEBAPP_NAME "app-cust-${CODE}-${s}-prod"
+  make_env "$r" production main branch
+  setenvvar "$r" production AZURE_CLIENT_ID "$(idfield "$r" production clientId)"
+  setvar "$r" PRODUCTION_PRINCIPAL_ID "$(idfield "$r" production principalId)"
+done
+
+step "Turning on GitHub protection in every repo"
+for r in "${REPOS[@]}"; do
+  gh api -X PUT "repos/$GITHUB_ORG/$r/vulnerability-alerts" --silent
+  gh api -X PATCH "repos/$GITHUB_ORG/$r" --silent --input - <<EOF
+{"allow_merge_commit":false,"allow_rebase_merge":false,"delete_branch_on_merge":true,"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}
+EOF
+  echo "  $r: $(gh api "repos/$GITHUB_ORG/$r" --jq '.security_and_analysis | "secret scanning \(.secret_scanning.status), push protection \(.secret_scanning_push_protection.status)"')"
+done
 
 setvar "$NOTES" WEBAPP_NAME "app-cust-${CODE}-notes-prod"
 make_env "$NOTES" staging main branch
