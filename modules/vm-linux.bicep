@@ -34,6 +34,9 @@ param osDiskType string = 'Premium_LRS'
 @minValue(30)
 param osDiskSizeGB int = 64
 
+@description('OS disk name. After a Replace existing restore, set this to the restored disk name.')
+param osDiskName string = 'osdisk-${name}'
+
 @description('Inbound TCP ports open to the internet (e.g. 80/443 for a web front end).')
 param publicPorts array = [
   80
@@ -180,7 +183,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
         version: 'latest'
       }
       osDisk: {
-        name: 'osdisk-${name}'
+        name: osDiskName
         createOption: 'FromImage'
         diskSizeGB: osDiskSizeGB
         deleteOption: 'Delete'
